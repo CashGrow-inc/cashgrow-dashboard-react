@@ -108,6 +108,9 @@ interface BudgetBreakdown {
     expected_monthlies: number;
     unplanned_spent: number;
     current_state_of_funds: number;
+    non_recurring_income: number;  // actual non-recurring income this month
+    total_forecast: number;  // sum of every category's forecast month-end spend
+    projected_month_end: number;  // avg_income + non_recurring_income - total_forecast - monthly_goal
 }
 
 interface GrowData {

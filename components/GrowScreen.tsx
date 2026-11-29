@@ -48,7 +48,7 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
   const growValue = currentWeek?.grow ?? 0;
   const currentWeekLabel = currentWeek?.week_range ?? '';
   const breakdown = growData?.budget_breakdown;
-  const stateOfFunds = breakdown?.current_state_of_funds ?? 0;
+  const stateOfFunds = breakdown?.projected_month_end ?? 0;
   const [showFundsBreakdown, setShowFundsBreakdown] = useState<boolean>(false);
 
   const handleEditGoal = () => {
@@ -136,7 +136,7 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
           </button>
         </div>
       ) : (
-        // Expected income - expected fixed - expected monthlies - goal - actual unplanned
+        // Expected income + non-recurring income so far - forecast month-end spend - goal
         <div className={`rounded-2xl p-5 text-center ${stateOfFunds >= 0 ? 'bg-green-50' : 'bg-red-50'}`}>
           <h3 className="font-bold text-lg text-slate-800">Current state of funds</h3>
           <div className={`text-3xl min-[390px]:text-4xl font-bold mt-1 ${stateOfFunds >= 0 ? 'text-green-600' : 'text-red-600'}`}>
@@ -146,8 +146,8 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
             <p className={`text-sm mt-1 ${stateOfFunds >= 0 ? 'text-green-700' : 'text-red-700'}`}>
               {isCurrentMonth
                 ? stateOfFunds >= 0
-                  ? `You can still spend $${formatCurrency(stateOfFunds)} on unplanned purchases this month and reach your savings goal.`
-                  : `You've spent $${formatCurrency(Math.abs(stateOfFunds))} more on unplanned purchases than this month allows, so you're $${formatCurrency(Math.abs(stateOfFunds))} short of your savings goal.`
+                  ? `At your current pace you'll finish the month $${formatCurrency(stateOfFunds)} ahead of your savings goal.`
+                  : `At your current pace you'll finish the month $${formatCurrency(Math.abs(stateOfFunds))} short of your savings goal.`
                 : stateOfFunds >= 0
                   ? `You finished ${monthName} with $${formatCurrency(stateOfFunds)} to spare after your savings goal.`
                   : `You finished ${monthName} $${formatCurrency(Math.abs(stateOfFunds))} short of your savings goal.`}
@@ -166,10 +166,9 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
                 <div className="mt-2 bg-white rounded-xl p-3 text-left text-sm text-slate-700 space-y-1">
                   {[
                     ['Expected income', breakdown.avg_income, '+'],
-                    ['Expected fixed costs', breakdown.avg_fixed, '−'],
-                    ['Expected monthlies', breakdown.expected_monthlies, '−'],
+                    [isCurrentMonth ? 'Other income so far' : 'Other income', breakdown.non_recurring_income, '+'],
+                    [isCurrentMonth ? 'Expected spending by month end' : 'Spending', breakdown.total_forecast, '−'],
                     ['Savings goal', breakdown.monthly_goal, '−'],
-                    [isCurrentMonth ? 'Unplanned spent so far' : 'Unplanned spent', breakdown.unplanned_spent, '−'],
                   ].map(([label, amount, sign]) => (
                     <div key={label as string} className="flex justify-between">
                       <span>{label}</span>
@@ -181,9 +180,9 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
                     <span>{stateOfFunds < 0 ? '-' : ''}${formatCurrency(Math.abs(stateOfFunds))}</span>
                   </div>
                   <p className="text-xs text-slate-500 pt-1">
-                    Expected amounts are your averages over the last 3 months (recurring income only).
-                    Bills you pay don't change this number, since they're already counted as expected.
-                    Unplanned spending lowers it as it happens.
+                    Expected income is your recurring income averaged over the last 3 months.
+                    Expected spending is what each category is trending towards: what you've
+                    spent so far plus what it usually spends in the rest of the month.
                   </p>
                 </div>
               )}
