@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../AuthContext';
-import { WeeklyIcon, GoalIcon } from './Icons';
+import { GoalIcon } from './Icons';
 import { formatCurrency } from './shared';
+import GrowCategoryCard from './GrowCategoryCard';
 import {
   FINANCE_KEY,
   useGrowQuery,
@@ -33,22 +34,8 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
   const monthlyGoal =
     goalData?.monthly_goal ?? growData?.budget_breakdown?.monthly_goal ?? 0;
 
-  // The week containing today, falling back to the last week in the range —
-  // which, for a past month, is the month-end result with all carryover in.
-  const currentWeek = useMemo(() => {
-    const weeks = growData?.weeks;
-    if (!weeks || weeks.length === 0) return null;
-    const now = new Date();
-    // Local date, not toISOString(): UTC would flip to tomorrow in the evening west of UTC.
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    return weeks.find(week => today >= week.week_start && today <= week.week_end)
-      ?? weeks[weeks.length - 1];
-  }, [growData]);
-
-  const growValue = currentWeek?.grow ?? 0;
-  const currentWeekLabel = currentWeek?.week_range ?? '';
   const breakdown = growData?.budget_breakdown;
-  const stateOfFunds = breakdown?.projected_month_end ?? 0;
+  const leftToSpend = breakdown?.projected_month_end ?? 0;
   const [showFundsBreakdown, setShowFundsBreakdown] = useState<boolean>(false);
 
   const handleEditGoal = () => {
@@ -98,32 +85,6 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
 
   return (
     <div className={`space-y-4 transition-opacity duration-200 ${isPlaceholderData ? 'opacity-60' : ''}`}>
-      <div className="bg-white rounded-2xl shadow-sm p-5">
-        <div className="flex justify-between items-center mb-1">
-          <h2 className="text-slate-600 font-medium">{isCurrentMonth ? 'Weekly Budget' : `${monthName} Result`}</h2>
-          <span className="flex items-center bg-green-100 text-green-700 text-xs font-semibold px-3 py-1 rounded-full">
-            <WeeklyIcon className="w-4 h-4 mr-1" />
-            {isCurrentMonth ? 'This Week' : 'Month End'}
-          </span>
-        </div>
-        <div className={`text-3xl min-[390px]:text-5xl font-bold mb-3 ${growValue >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-          {isLoading ? '...' : growValue >= 0 ? `$${formatCurrency(growValue)}` : `-$${formatCurrency(Math.abs(growValue))}`}
-        </div>
-        <p className="text-slate-600">
-          {isLoading ? '' : !isCurrentMonth
-            ? growValue >= 0
-              ? `You finished ${monthName} $${formatCurrency(growValue)} under budget`
-              : `You finished ${monthName} $${formatCurrency(Math.abs(growValue))} over budget`
-            : growValue >= 0
-              ? `You have $${formatCurrency(growValue)} left to spend this week`
-              : `You're $${formatCurrency(Math.abs(growValue))} over budget this week`
-          }
-        </p>
-        {currentWeekLabel && (
-          <p className="text-sm text-slate-500 mt-1">{currentWeekLabel}</p>
-        )}
-      </div>
-
       {!hasBankAccount ? (
         <div className="bg-blue-50 rounded-2xl p-5 text-center">
           <h3 className="font-bold text-lg text-slate-800">Connect your bank to get started</h3>
@@ -137,20 +98,20 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
         </div>
       ) : (
         // Expected income + non-recurring income so far - forecast month-end spend - goal
-        <div className={`rounded-2xl p-5 text-center ${stateOfFunds >= 0 ? 'bg-green-50' : 'bg-red-50'}`}>
-          <h3 className="font-bold text-lg text-slate-800">Current state of funds</h3>
-          <div className={`text-3xl min-[390px]:text-4xl font-bold mt-1 ${stateOfFunds >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-            {isLoading ? '...' : stateOfFunds >= 0 ? `$${formatCurrency(stateOfFunds)}` : `-$${formatCurrency(Math.abs(stateOfFunds))}`}
+        <div className={`rounded-2xl p-5 text-center ${leftToSpend >= 0 ? 'bg-green-50' : 'bg-red-50'}`}>
+          <h3 className="font-bold text-lg text-slate-800">Left to spend</h3>
+          <div className={`text-3xl min-[390px]:text-4xl font-bold mt-1 ${leftToSpend >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            {isLoading ? '...' : leftToSpend >= 0 ? `$${formatCurrency(leftToSpend)}` : `-$${formatCurrency(Math.abs(leftToSpend))}`}
           </div>
           {!isLoading && (
-            <p className={`text-sm mt-1 ${stateOfFunds >= 0 ? 'text-green-700' : 'text-red-700'}`}>
+            <p className={`text-sm mt-1 ${leftToSpend >= 0 ? 'text-green-700' : 'text-red-700'}`}>
               {isCurrentMonth
-                ? stateOfFunds >= 0
-                  ? `At your current pace you'll finish the month $${formatCurrency(stateOfFunds)} ahead of your savings goal.`
-                  : `At your current pace you'll finish the month $${formatCurrency(Math.abs(stateOfFunds))} short of your savings goal.`
-                : stateOfFunds >= 0
-                  ? `You finished ${monthName} with $${formatCurrency(stateOfFunds)} to spare after your savings goal.`
-                  : `You finished ${monthName} $${formatCurrency(Math.abs(stateOfFunds))} short of your savings goal.`}
+                ? leftToSpend >= 0
+                  ? `At your current pace you'll finish the month $${formatCurrency(leftToSpend)} ahead of your savings goal.`
+                  : `At your current pace you'll finish the month $${formatCurrency(Math.abs(leftToSpend))} short of your savings goal.`
+                : leftToSpend >= 0
+                  ? `You finished ${monthName} with $${formatCurrency(leftToSpend)} to spare after your savings goal.`
+                  : `You finished ${monthName} $${formatCurrency(Math.abs(leftToSpend))} short of your savings goal.`}
             </p>
           )}
           {breakdown && (
@@ -176,8 +137,8 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
                     </div>
                   ))}
                   <div className="flex justify-between border-t border-slate-200 pt-1 font-bold">
-                    <span>State of funds</span>
-                    <span>{stateOfFunds < 0 ? '-' : ''}${formatCurrency(Math.abs(stateOfFunds))}</span>
+                    <span>Left to spend</span>
+                    <span>{leftToSpend < 0 ? '-' : ''}${formatCurrency(Math.abs(leftToSpend))}</span>
                   </div>
                   <p className="text-xs text-slate-500 pt-1">
                     Expected income is your recurring income averaged over the last 3 months.
@@ -190,6 +151,8 @@ const GrowScreen: React.FC<GrowScreenProps> = ({ hasBankAccount, onConnectBank }
           )}
         </div>
       )}
+
+      {hasBankAccount && <GrowCategoryCard />}
 
       <div className="bg-white rounded-2xl shadow-sm p-5">
         <div className="flex items-center space-x-2 mb-1">
