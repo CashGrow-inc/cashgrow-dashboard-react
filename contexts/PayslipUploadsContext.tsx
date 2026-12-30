@@ -32,7 +32,11 @@ const PayslipUploadsContext = createContext<PayslipUploadsContextType | null>(nu
 // uploading 10 MB first; the server is what enforces them.
 const MAX_PAYSLIP_BYTES = 10 * 1024 * 1024;
 export const ACCEPTED_PAYSLIP_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
-const BAD_FILE_STATUSES = [400, 413, 415];
+// 409 is a payslip that's already uploaded.
+const BAD_FILE_STATUSES = [400, 409, 413, 415];
+// 403: too many payslips stored. 429: too many this hour. Neither is about the
+// file, so everything still waiting would be refused too.
+const LIMIT_STATUSES = [403, 429];
 
 const localProblem = (file: File): string | null => {
   if (file.size === 0) return 'This file is empty';
@@ -111,7 +115,11 @@ export const PayslipUploadsProvider: React.FC<{ children: React.ReactNode }> = (
       } catch (e: any) {
         const error = await payslipErrorMessage(e, "Couldn't upload. Please try again.");
         if (!isCurrent()) return;
-        patch(key, { status: 'failed', error, canRetry: !BAD_FILE_STATUSES.includes(e?.response?.status) });
+        const status = e?.response?.status;
+        patch(key, { status: 'failed', error, canRetry: !BAD_FILE_STATUSES.includes(status) });
+        if (LIMIT_STATUSES.includes(status)) {
+          update((all) => all.map((u) => (u.status === 'waiting' ? { ...u, status: 'failed', error, canRetry: true } : u)));
+        }
       }
     }
 
