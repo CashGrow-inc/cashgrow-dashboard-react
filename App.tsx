@@ -26,6 +26,7 @@ import OthersScreen from './components/OthersScreen';
 import { AuthProvider, useAuth } from './AuthContext';
 import { AccountFilterProvider, useAccountFilter } from './contexts/AccountFilterContext';
 import { MonthProvider } from './contexts/MonthContext';
+import { PayslipUploadsProvider } from './contexts/PayslipUploadsContext';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 // Config
@@ -308,7 +309,9 @@ export default function App() {
         <AuthProvider>
           <AccountFilterProvider>
             <MonthProvider>
-              <AppContent />
+              <PayslipUploadsProvider>
+                <AppContent />
+              </PayslipUploadsProvider>
             </MonthProvider>
           </AccountFilterProvider>
         </AuthProvider>

@@ -368,7 +368,7 @@ export const Header: React.FC<HeaderProps> = ({ onSignOut, onShowAccounts, onSho
                   </button>
                   <button
                     onClick={() => { setIsProfileMenuOpen(false); payslipInputRef.current?.click(); }}
-                    aria-label="Upload a payslip"
+                    aria-label="Upload payslips"
                     className="group pl-[8px] pr-[12px] flex items-center"
                   >
                     <span className="flex items-center gap-1 rounded-full bg-blue-50 group-hover:bg-blue-100 text-blue-700 text-xs font-semibold px-2.5 py-1.5 transition-colors">

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Payslip, useAuth } from '../AuthContext';
-import { useDeletePayslip, usePayslipsQuery, useUploadPayslip } from '../hooks/payslipQueries';
+import { ACCEPTED_PAYSLIP_TYPES, usePayslipUploads } from '../contexts/PayslipUploadsContext';
+import { payslipErrorMessage, useDeletePayslip, usePayslipsQuery } from '../hooks/payslipQueries';
 import { TrashIcon, UploadIcon } from './Icons';
 
 interface PayslipsSheetProps {
@@ -10,11 +11,6 @@ interface PayslipsSheetProps {
   /** The hidden file input, so the menu's Upload button can open the picker directly. */
   fileInputRef: React.RefObject<HTMLInputElement | null>;
 }
-
-// Mirrors the backend's checks (routes/payslips.py) only to fail fast without
-// uploading 10 MB first; the server is what enforces them.
-const MAX_PAYSLIP_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 const TYPE_BADGES: Record<string, { label: string; tone: string }> = {
   'application/pdf': { label: 'PDF', tone: 'bg-red-50 text-red-600' },
@@ -28,57 +24,40 @@ const formatSize = (bytes: number): string =>
 const formatDate = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
-const localProblem = (file: File): string | null => {
-  if (file.size === 0) return 'This file is empty';
-  if (file.size > MAX_PAYSLIP_BYTES) return 'Payslip must be 10 MB or smaller';
-  // Some systems report no type at all; let the server judge those.
-  if (file.type && !ACCEPTED_TYPES.includes(file.type)) return 'Payslip must be a PDF, JPEG or PNG';
-  return null;
-};
-
-/** The backend's `detail` text when there is one, otherwise `fallback`. */
-const errorMessage = async (error: any, fallback: string): Promise<string> => {
-  if (error?.code === 'ERR_NETWORK') return "Can't reach CashGrow. Check your connection and try again.";
-  let data = error?.response?.data;
-  // With responseType 'blob' the JSON error body arrives as a Blob too.
-  if (data instanceof Blob) {
-    try {
-      data = JSON.parse(await data.text());
-    } catch {
-      return fallback;
-    }
-  }
-  return typeof data?.detail === 'string' ? data.detail : fallback;
-};
-
 /**
  * Payslip upload and the list of what's already uploaded, on the same bottom
  * sheet shell as MonthPickerSheet.
  *
  * Header keeps this mounted while closed: the file input has to outlive the
- * menu that triggers it, and an upload carries on if the sheet is dismissed.
+ * menu that triggers it. The uploads themselves live in PayslipUploadsContext.
  */
 const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, fileInputRef }) => {
   const { fetchPayslipFile } = useAuth();
   const { data, isLoading, isError, refetch } = usePayslipsQuery(isOpen);
-  const upload = useUploadPayslip();
+  const { uploads, isUploading, newIds, addFiles, retry, dismiss, clearNew } = usePayslipUploads();
   const remove = useDeletePayslip();
   const panelRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
-  const [newId, setNewId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const payslips = data?.payslips ?? [];
+  const failed = uploads.filter((u) => u.status === 'failed');
+  const retryable = failed.filter((u) => u.canRetry);
+  // Failed files are listed on their own, so the progress covers the rest.
+  const batch = uploads.filter((u) => u.status !== 'failed');
+  const doneCount = batch.filter((u) => u.status === 'done').length;
+  const current = batch.find((u) => u.status === 'uploading');
+  const batchPercent = batch.length ? batch.reduce((sum, u) => sum + u.progress, 0) / batch.length : 0;
 
   const close = useCallback(() => {
     setError(null);
     setConfirmingId(null);
-    setNewId(null);
+    clearNew();
     setIsDragging(false);
     onClose();
-  }, [onClose]);
+  }, [onClose, clearNew]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -101,35 +80,24 @@ const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, 
     return () => document.removeEventListener('keydown', handleEscape);
   }, [isOpen, confirmingId, close]);
 
-  const uploadFile = async (file: File) => {
+  const uploadFiles = (files: File[]) => {
+    if (files.length === 0) return;
+    setError(null);
     onOpen();
-    setNewId(null);
-    if (upload.isPending) {
-      setError('Wait for the current upload to finish, then add the next one.');
-      return;
-    }
-    const problem = localProblem(file);
-    setError(problem);
-    if (problem) return;
-    try {
-      const payslip = await upload.mutateAsync(file);
-      setNewId(payslip.id);
-    } catch (e) {
-      setError(await errorMessage(e, "Couldn't upload the payslip. Please try again."));
-    }
+    addFiles(files);
   };
 
-  const handleFileChosen = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = ''; // so choosing the same file again still fires onChange
-    if (file) uploadFile(file);
+  const handleFilesChosen = (event: React.ChangeEvent<HTMLInputElement>) => {
+    // Copy first: clearing the input empties its live FileList.
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = ''; // so choosing the same files again still fires onChange
+    uploadFiles(files);
   };
 
   const handleDrop = (event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
-    const file = event.dataTransfer.files[0];
-    if (file) uploadFile(file);
+    uploadFiles(Array.from(event.dataTransfer.files));
   };
 
   const handleView = async (payslip: Payslip) => {
@@ -157,7 +125,7 @@ const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, 
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       tab?.close();
-      setError(await errorMessage(e, "Couldn't open the payslip. Please try again."));
+      setError(await payslipErrorMessage(e, "Couldn't open the payslip. Please try again."));
     } finally {
       setOpeningId(null);
     }
@@ -168,7 +136,7 @@ const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, 
     try {
       await remove.mutateAsync(payslip.id);
     } catch (e) {
-      setError(await errorMessage(e, "Couldn't delete the payslip. Please try again."));
+      setError(await payslipErrorMessage(e, "Couldn't delete the payslip. Please try again."));
     } finally {
       setConfirmingId(null);
     }
@@ -178,10 +146,11 @@ const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, 
     <input
       ref={fileInputRef}
       type="file"
-      accept={ACCEPTED_TYPES.join(',')}
-      onChange={handleFileChosen}
+      multiple
+      accept={ACCEPTED_PAYSLIP_TYPES.join(',')}
+      onChange={handleFilesChosen}
       className="hidden"
-      aria-label="Payslip file"
+      aria-label="Payslip files"
     />
   );
 
@@ -241,40 +210,91 @@ const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, 
 
           <div className="flex-1 overflow-y-auto p-4 space-y-5">
             <div className="space-y-3">
-              {upload.isPending ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-5" role="status">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+                className={`w-full flex items-center gap-3 rounded-xl border border-dashed px-4 py-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  isDragging ? 'border-blue-500 bg-blue-50' : 'border-slate-300 hover:border-blue-400 hover:bg-blue-50/50'
+                }`}
+              >
+                <span className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
+                  <UploadIcon className="w-5 h-5" />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">
+                    {isUploading ? 'Add more payslips' : 'Upload payslips'}
+                  </span>
+                  <span className="block text-xs text-slate-500 mt-0.5">PDF, JPEG or PNG, up to 10 MB each</span>
+                </span>
+              </button>
+
+              {isUploading && (
+                <div className="rounded-xl bg-slate-50 px-4 py-3">
                   <div className="flex items-center justify-between gap-3 text-sm">
-                    <span className="font-medium text-slate-800 truncate">{upload.variables?.name}</span>
+                    <span className="font-medium text-slate-800" role="status">
+                      Uploading {Math.min(doneCount + 1, batch.length)} of {batch.length}
+                    </span>
                     <span className="text-slate-500 whitespace-nowrap tabular-nums">
-                      {upload.progress < 100 ? `${upload.progress}%` : 'Saving…'}
+                      {current && current.progress >= 100 ? 'Saving…' : `${Math.round(batchPercent)}%`}
                     </span>
                   </div>
-                  <div className="mt-3 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div className="mt-2 h-1.5 rounded-full bg-slate-200 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-blue-600 transition-[width] duration-200"
-                      style={{ width: `${upload.progress}%` }}
+                      style={{ width: `${batchPercent}%` }}
                     />
                   </div>
+                  <p className="mt-2 text-xs text-slate-500 truncate">{current?.file.name}</p>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-                  onDragLeave={() => setIsDragging(false)}
-                  onDrop={handleDrop}
-                  className={`w-full flex items-center gap-3 rounded-xl border border-dashed px-4 py-4 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                    isDragging ? 'border-blue-500 bg-blue-50' : 'border-slate-300 hover:border-blue-400 hover:bg-blue-50/50'
-                  }`}
-                >
-                  <span className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
-                    <UploadIcon className="w-5 h-5" />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-semibold text-slate-900">Upload a payslip</span>
-                    <span className="block text-xs text-slate-500 mt-0.5">PDF, JPEG or PNG, up to 10 MB</span>
-                  </span>
-                </button>
+              )}
+
+              {failed.length > 0 && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-red-700">
+                      {failed.length === 1 ? "1 file wasn't uploaded" : `${failed.length} files weren't uploaded`}
+                    </p>
+                    {retryable.length > 1 && (
+                      <button
+                        onClick={() => retry(retryable.map((u) => u.key))}
+                        className="text-sm font-semibold text-red-700 hover:text-red-800 whitespace-nowrap"
+                      >
+                        Retry all
+                      </button>
+                    )}
+                  </div>
+                  <ul className="mt-1 divide-y divide-red-100">
+                    {failed.map((u) => (
+                      <li key={u.key} className="flex items-center gap-2 py-2">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm text-slate-900 truncate">{u.file.name}</p>
+                          <p className="text-xs text-red-700">{u.error}</p>
+                        </div>
+                        {u.canRetry && (
+                          <button
+                            onClick={() => retry([u.key])}
+                            aria-label={`Retry ${u.file.name}`}
+                            className="px-2 py-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700"
+                          >
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          onClick={() => dismiss(u.key)}
+                          aria-label={`Dismiss ${u.file.name}`}
+                          className="p-2 -mr-2 rounded-lg text-slate-400 hover:text-slate-600"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                          </svg>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               {error && (
@@ -357,7 +377,7 @@ const PayslipsSheet: React.FC<PayslipsSheetProps> = ({ isOpen, onOpen, onClose, 
                                 'Opening…'
                               ) : (
                                 <>
-                                  {payslip.id === newId && <span className="font-semibold text-emerald-600">Just uploaded · </span>}
+                                  {newIds.includes(payslip.id) && <span className="font-semibold text-emerald-600">Just uploaded · </span>}
                                   {formatDate(payslip.uploaded_at)} · {formatSize(payslip.size_bytes)}
                                 </>
                               )}

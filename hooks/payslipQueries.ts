@@ -1,36 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { PayslipsData, useAuth } from '../AuthContext';
 
 /**
  * Payslips are documents, not figures, so they sit outside FINANCE_KEY: a
  * recategorization shouldn't refetch them, and an upload shouldn't refetch
- * every balance.
+ * every balance. Uploads are in contexts/PayslipUploadsContext.tsx.
  */
-const PAYSLIPS_KEY = ['payslips'];
+export const PAYSLIPS_KEY = ['payslips'];
+
+/** The backend's `detail` text when there is one, otherwise `fallback`. */
+export const payslipErrorMessage = async (error: any, fallback: string): Promise<string> => {
+  if (error?.code === 'ERR_NETWORK') return "Can't reach CashGrow. Check your connection and try again.";
+  let data = error?.response?.data;
+  // With responseType 'blob' the JSON error body arrives as a Blob too.
+  if (data instanceof Blob) {
+    try {
+      data = JSON.parse(await data.text());
+    } catch {
+      return fallback;
+    }
+  }
+  return typeof data?.detail === 'string' ? data.detail : fallback;
+};
 
 export function usePayslipsQuery(enabled: boolean) {
   const { token, fetchPayslips } = useAuth();
   return useQuery({ queryKey: PAYSLIPS_KEY, queryFn: fetchPayslips, enabled: !!token && enabled });
-}
-
-/** Upload mutation plus `progress` (0-100) for the bytes sent so far. */
-export function useUploadPayslip() {
-  const { uploadPayslip } = useAuth();
-  const queryClient = useQueryClient();
-  const [progress, setProgress] = useState(0);
-  const mutation = useMutation({
-    mutationFn: (file: File) => uploadPayslip(file, setProgress),
-    onMutate: () => setProgress(0),
-    onSuccess: (payslip) => {
-      // Show it at the top right away; the refetch then confirms the list.
-      queryClient.setQueryData<PayslipsData>(PAYSLIPS_KEY, (old) =>
-        old && { payslips: [payslip, ...old.payslips.filter((p) => p.id !== payslip.id)] }
-      );
-      queryClient.invalidateQueries({ queryKey: PAYSLIPS_KEY });
-    },
-  });
-  return { ...mutation, progress };
 }
 
 export function useDeletePayslip() {
