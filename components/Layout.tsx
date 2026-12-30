@@ -6,6 +6,7 @@ import { Logo } from './WelcomeScreen';
 import { API_BASE_URL } from '../config/api';
 import MonthBar from './MonthBar';
 import MonthPickerSheet from './MonthPickerSheet';
+import PayslipsSheet from './PayslipsSheet';
 import {
   GrowIcon,
   UnplannedIcon,
@@ -16,7 +17,9 @@ import {
   ProfileIcon,
   EyeIcon,
   EyeOffIcon,
-  BankIcon
+  BankIcon,
+  PayslipIcon,
+  UploadIcon
 } from './Icons';
 
 // Lazy Plaid Link component - only mounts (and loads Plaid script) when user initiates bank connection
@@ -63,6 +66,10 @@ export const Header: React.FC<HeaderProps> = ({ onSignOut, onShowAccounts, onSho
   const [isMonthSheetOpen, setIsMonthSheetOpen] = useState(false);
   const openMonthSheet = useCallback(() => setIsMonthSheetOpen(true), []);
   const closeMonthSheet = useCallback(() => setIsMonthSheetOpen(false), []);
+  const [isPayslipsOpen, setIsPayslipsOpen] = useState(false);
+  const openPayslips = useCallback(() => setIsPayslipsOpen(true), []);
+  const closePayslips = useCallback(() => setIsPayslipsOpen(false), []);
+  const payslipInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-open delete modal when triggered from Settings page
   useEffect(() => {
@@ -323,7 +330,7 @@ export const Header: React.FC<HeaderProps> = ({ onSignOut, onShowAccounts, onSho
               </button>
 
             {isProfileMenuOpen && (
-              <div className="absolute right-0 mt-2 w-[200px] bg-white rounded-[12px] shadow-lg overflow-hidden z-30">
+              <div className="absolute right-0 mt-2 w-[240px] bg-white rounded-[12px] shadow-lg overflow-hidden z-30">
                 <button
                   onClick={() => { setIsProfileMenuOpen(false); onShowAccounts(); }}
                   className="w-full px-[20px] py-[16px] bg-transparent border-0 cursor-pointer font-['Poppins:Regular',sans-serif] text-[#2a2a2a] text-[16px] text-left hover:bg-[#f9fafb] transition-colors border-b border-[#f3f4f6] flex items-center gap-[8px]"
@@ -350,6 +357,26 @@ export const Header: React.FC<HeaderProps> = ({ onSignOut, onShowAccounts, onSho
                   <BankIcon className="w-4 h-4" />
                   <span>{isConnectingBank ? 'Connecting...' : 'Connect to Bank'}</span>
                 </button>
+                {/* One row, two targets: the label opens the list, Upload goes straight to the file picker */}
+                <div className="flex items-stretch border-b border-[#f3f4f6]">
+                  <button
+                    onClick={() => { setIsProfileMenuOpen(false); openPayslips(); }}
+                    className="flex-1 pl-[20px] py-[16px] bg-transparent border-0 cursor-pointer font-['Poppins:Regular',sans-serif] text-[#2a2a2a] text-[16px] text-left hover:bg-[#f9fafb] transition-colors flex items-center gap-[8px]"
+                  >
+                    <PayslipIcon className="w-4 h-4" />
+                    <span>Payslips</span>
+                  </button>
+                  <button
+                    onClick={() => { setIsProfileMenuOpen(false); payslipInputRef.current?.click(); }}
+                    aria-label="Upload a payslip"
+                    className="group pl-[8px] pr-[12px] flex items-center"
+                  >
+                    <span className="flex items-center gap-1 rounded-full bg-blue-50 group-hover:bg-blue-100 text-blue-700 text-xs font-semibold px-2.5 py-1.5 transition-colors">
+                      <UploadIcon className="w-3.5 h-3.5" />
+                      Upload
+                    </span>
+                  </button>
+                </div>
                 <button
                   onClick={() => { setIsProfileMenuOpen(false); onShowSettings(); }}
                   className="w-full px-[20px] py-[16px] bg-transparent border-0 cursor-pointer font-['Poppins:Regular',sans-serif] text-[#2a2a2a] text-[16px] text-left hover:bg-[#f9fafb] transition-colors border-b border-[#f3f4f6] flex items-center gap-[8px]"
@@ -380,6 +407,8 @@ export const Header: React.FC<HeaderProps> = ({ onSignOut, onShowAccounts, onSho
       </header>
 
       <MonthPickerSheet isOpen={isMonthSheetOpen} onClose={closeMonthSheet} />
+
+      <PayslipsSheet isOpen={isPayslipsOpen} onOpen={openPayslips} onClose={closePayslips} fileInputRef={payslipInputRef} />
 
       {/* Bank Connection Error Notification */}
       {bankConnectionError && (

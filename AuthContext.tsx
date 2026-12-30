@@ -239,6 +239,18 @@ interface MonthlyGoalData {
     monthly_goal: number;
 }
 
+export interface Payslip {
+    id: string;
+    original_filename: string;
+    content_type: string;
+    size_bytes: number;
+    uploaded_at: string;
+}
+
+export interface PayslipsData {
+    payslips: Payslip[];
+}
+
 interface AuthContextType {
     isLoggedIn: boolean;
     isAuthLoading: boolean;
@@ -273,6 +285,10 @@ interface AuthContextType {
     deleteCategoryRule: (ruleId: number) => Promise<void>;
     updateTransactionRecurring: (transactionId: string, isRecurring: boolean) => Promise<void>;
     resetTransactionCategory: (transactionId: string) => Promise<void>;
+    fetchPayslips: () => Promise<PayslipsData>;
+    uploadPayslip: (file: File, onProgress?: (percent: number) => void) => Promise<Payslip>;
+    fetchPayslipFile: (payslipId: string) => Promise<Blob>;
+    deletePayslip: (payslipId: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -961,8 +977,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     }, [token]);
 
+    const fetchPayslips = async (): Promise<PayslipsData> => {
+        if (!token) {
+            throw new Error('No authentication token available');
+        }
+        const response = await axios.get(`${API_BASE_URL}/payslips`, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        return response.data;
+    };
+
+    const uploadPayslip = async (file: File, onProgress?: (percent: number) => void): Promise<Payslip> => {
+        if (!token) {
+            throw new Error('No authentication token available');
+        }
+        const form = new FormData();
+        form.append('file', file);
+        // axios sets the multipart boundary itself when given FormData.
+        const response = await axios.post(`${API_BASE_URL}/payslips`, form, {
+            headers: { Authorization: `Bearer ${token}` },
+            onUploadProgress: (e) => onProgress?.(Math.round((e.progress ?? 0) * 100)),
+        });
+        return response.data;
+    };
+
+    // The file needs the auth header, so it can't be a plain link: fetch it
+    // as a Blob and let the caller open an object URL.
+    const fetchPayslipFile = async (payslipId: string): Promise<Blob> => {
+        if (!token) {
+            throw new Error('No authentication token available');
+        }
+        const response = await axios.get(`${API_BASE_URL}/payslips/${payslipId}/file`, {
+            headers: { Authorization: `Bearer ${token}` },
+            responseType: 'blob',
+        });
+        return response.data;
+    };
+
+    const deletePayslip = async (payslipId: string): Promise<void> => {
+        if (!token) {
+            throw new Error('No authentication token available');
+        }
+        await axios.delete(`${API_BASE_URL}/payslips/${payslipId}`, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+    };
+
     return (
-        <AuthContext.Provider value={{ isLoggedIn, isAuthLoading, token, user, login, logout, fetchUserProfile, completeLogin, fetchBudgetSummary, fetchMonthlies, fetchFixed, fetchFixedTransactions, fetchMonthliesTransactions, fetchIncome, fetchIncomeTransactions, fetchOffBudget, fetchOffBudgetTransactions, fetchUnplanned, fetchGrow, fetchMonthlyGoal, fetchAvailableMonths, updateMonthlyGoal, fetchThreeMonthAverage, fetchCategoryAverage, fetchCategoryAverages, fetchCategoryForecast, fetchAvailableCategories, fetchTransactionDetails, fetchRulePreview, updateTransactionCategory, deleteCategoryRule, updateTransactionRecurring, resetTransactionCategory }}>
+        <AuthContext.Provider value={{ isLoggedIn, isAuthLoading, token, user, login, logout, fetchUserProfile, completeLogin, fetchBudgetSummary, fetchMonthlies, fetchFixed, fetchFixedTransactions, fetchMonthliesTransactions, fetchIncome, fetchIncomeTransactions, fetchOffBudget, fetchOffBudgetTransactions, fetchUnplanned, fetchGrow, fetchMonthlyGoal, fetchAvailableMonths, updateMonthlyGoal, fetchThreeMonthAverage, fetchCategoryAverage, fetchCategoryAverages, fetchCategoryForecast, fetchAvailableCategories, fetchTransactionDetails, fetchRulePreview, updateTransactionCategory, deleteCategoryRule, updateTransactionRecurring, resetTransactionCategory, fetchPayslips, uploadPayslip, fetchPayslipFile, deletePayslip }}>
             {children}
         </AuthContext.Provider>
     );
